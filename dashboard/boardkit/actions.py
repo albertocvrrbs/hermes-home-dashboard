@@ -25,6 +25,26 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+
+def _origin(url: str) -> Tuple[str, str, int]:
+    u = urllib.parse.urlsplit(url)
+    scheme = (u.scheme or "").lower()
+    return scheme, (u.hostname or "").lower(), u.port or {"http": 80, "https": 443}.get(scheme, 0)
+
+
+class _SameOriginRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to the same scheme, host and port. An owner's action carries their headers
+    (``Authorization``, API keys); urllib's default handler would re-send them to whatever host a
+    redirect names, so a redirect elsewhere is refused (the action fails with the 3xx status)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _origin(newurl) != _origin(req.full_url):
+            return None  # urllib then raises HTTPError(code): the token never leaves the configured host
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SameOriginRedirects)
+
 ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 ARG = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,31}")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,31})\}")
@@ -363,7 +383,7 @@ class Registry:
             headers.setdefault("Content-Type", "application/json")
         req = urllib.request.Request(url, data=body, method=h["method"], headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=a["timeout"]) as resp:
+            with _OPENER.open(req, timeout=a["timeout"]) as resp:
                 text = resp.read(OUT_TAIL * 2).decode("utf-8", "replace")
                 return 200 <= resp.status < 300, resp.status, text
         except urllib.error.HTTPError as e:

@@ -140,9 +140,11 @@ SCHEMAS: Dict[str, Dict[str, Any]] = {
             "replace": {"type": "boolean"}, "title": {"type": "string"}, "desc": {"type": "string"},
             "note": {"type": "string"}, "version": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
             "confirm": {"type": "boolean"}, "board": {"type": "string"}, "id": {"type": "string", "description": "attach: the comp card id."},
-            "path": {"type": "string", "description": "attach: file on this machine to copy in."},
+            "path": {"type": "string", "description": "attach: file on this machine to copy in (under the "
+                     "user's home, not in a hidden folder, not a secret; up to 48 MB)."},
             "dir": {"type": "string", "description": "create/update: a folder on this machine holding index.html and its "
-                    ".js/.css/.json/.svg/.txt/.md files (files:{} entries win over the folder's)."},
+                    ".js/.css/.json/.svg/.txt/.md files (files:{} entries win over the folder's). Same rules as path: "
+                    "under the user's home and not hidden (e.g. ~/projects/<name>, not /tmp or ~/.cache)."},
             "json": {}, "text": {"type": "string"},
             "x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"},
             "cdata": {"type": "object"},
@@ -176,22 +178,78 @@ SCHEMAS: Dict[str, Dict[str, Any]] = {
 }
 
 
+_WHERE = "keep it in a non-hidden folder under your home (e.g. ~/projects/<name>)"
+
+
+def _read_blocked(path: Any) -> Optional[str]:
+    """Hermes' own read block list (credentials, auth stores, ...): the reason, or None when allowed.
+    Hosts that predate ``agent.file_safety.raise_if_read_blocked`` rely on ``check_path`` alone."""
+    try:
+        from agent.file_safety import raise_if_read_blocked
+    except ImportError:
+        return None
+    try:
+        raise_if_read_blocked(str(path))
+    except ValueError as e:
+        return str(e) or "blocked by Hermes"
+    return None
+
+
+def _local_file(path: Any, max_bytes: int) -> Any:
+    """A file the agent may copy onto a board: the confined real path, or an error string. Same rules as
+    the importer (under home, nothing hidden, no secret-looking names, regular files only) plus Hermes'
+    read block list and a size cap checked before anything is read."""
+    from pathlib import Path
+    from .importer import ImportRefused, check_path
+    given = Path(str(path)).expanduser()
+    try:
+        real = check_path(given)
+    except ImportRefused as e:
+        return f"refused {str(given)[:120]}: {e}; {_WHERE}"
+    blocked = _read_blocked(real)
+    if blocked:
+        return f"refused {str(given)[:120]}: {blocked}"
+    try:
+        size = real.stat().st_size
+    except OSError:
+        return f"cannot read {str(given)[:120]}"
+    if size > max_bytes:
+        return f"{real.name} is {size // 1_000_000} MB; the limit is {max_bytes // 1_000_000} MB"
+    return real
+
+
 def _component_dir(path: str) -> Any:
-    """The component files in a local folder (what you wrote and tested there), or an error string."""
+    """The component files in a local folder (what you wrote and tested there), or an error string.
+    Every file goes through the same confinement as an attach (``_local_file``)."""
+    import os
     from pathlib import Path
     from .components import CODE_EXT, MAX_FILE, MAX_FILES
-    from .importer import _SECRET
+    from .importer import _SECRET, home_root
     d = Path(path).expanduser()
     if not d.is_dir():
         return f"no such folder {str(d)[:120]}"
+    real_dir = Path(os.path.realpath(d))
+    try:
+        rel = real_dir.relative_to(home_root())
+        given = Path(os.path.abspath(d)).relative_to(home_root())
+    except ValueError:
+        return f"refused {str(d)[:120]}: outside your home folder; {_WHERE}"
+    if any(p.startswith(".") for p in (*rel.parts, *given.parts)):
+        return f"refused {str(d)[:120]}: hidden folder (secrets live there); {_WHERE}"
+    blocked = _read_blocked(real_dir)
+    if blocked:
+        return f"refused {str(d)[:120]}: {blocked}"
     out: Dict[str, str] = {}
     for f in sorted(d.iterdir()):
         if not f.is_file() or f.name.startswith(".") or not f.name.lower().endswith(CODE_EXT) or _SECRET.search(f.name):
             continue
         if f.stat().st_size > MAX_FILE:
             return f"{f.name} is over {MAX_FILE // 1000} KB: attach big data to the card instead (attach)"
+        real = _local_file(f, MAX_FILE)
+        if isinstance(real, str):
+            return real
         try:
-            out[f.name] = f.read_text("utf-8")
+            out[f.name] = real.read_text("utf-8")
         except UnicodeDecodeError:
             return f"{f.name} is not UTF-8 text"
     if "index.html" not in out:
@@ -379,7 +437,10 @@ class BoardAgent:
                     p = Path(str(args["path"])).expanduser()
                     if not p.is_file():
                         return _dump({"error": f"no such file {str(p)[:120]}"})
-                    data = p.read_bytes()
+                    real = _local_file(p, comp_mod.MAX_DATA_FILE)
+                    if isinstance(real, str):
+                        return _dump({"error": real})
+                    data = real.read_bytes()
                 elif "json" in args:
                     data = json.dumps(args["json"], separators=(",", ":")).encode("utf-8")
                 elif isinstance(args.get("text"), str):

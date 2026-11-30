@@ -9,7 +9,7 @@
 name: home-dashboard
 label: Home
 description: Personalizable rice-style Home page with draggable, resizable widgets and Boards, an infinite canvas Hermes draws on with you, with live cards bound to your running jobs, for Hermes Web and Desktop.
-version: 1.10.3
+version: 1.10.4
 manifest_version: 1
 # Oldest Hermes with a field report (Desktop 0.21.5, issue #3); the backend
 # adapters also cover hosts that predate the web_routers split.
@@ -23,3 +23,16 @@ provides_tools:
   - board_component
 provides_hooks:
   - pre_llm_call
+# Settings: plugins.entries.home-dashboard.settings.<key> (Desktop: Settings > Plugins,
+# or `hermes plugins config home-dashboard`).
+config_schema:
+  spend_other_profiles:
+    type: bool
+    default: false
+    label: Spend across profiles
+    description: Let the Spend widget read another profile's usage store when asked for it. Off keeps it to the profile serving the dashboard.
+  projects_dir:
+    type: str
+    default: ""
+    label: Projects folder
+    description: Folder whose <name>/status.json files feed the Projects widget. Empty means ~/projects.

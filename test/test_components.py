@@ -212,6 +212,12 @@ class ServiceAgentTest(unittest.TestCase):
         (d / "app.js").write_text("hb.onData(function(d){});hb.onResize(function(s){});", "utf-8")
         (d / "trace.npz").write_bytes(b"\x00binary")  # not a component file: skipped
         (d / "api_key.txt").write_text("nope", "utf-8")  # looks like a secret: skipped
+        from unittest.mock import patch
+        from dashboard.boardkit import importer
+        # folders are confined to the user's (non-hidden) home: the temp dir stands in for it here
+        home = patch.object(importer, "home_root", return_value=Path(self.tmp.name).resolve())
+        home.start()
+        self.addCleanup(home.stop)
         r = self.call("board_component", {"action": "create", "name": "net", "dir": str(d)})
         self.assertEqual(r["version"], "v1")
         files = self.call("board_component", {"action": "get", "name": "net"})["files"]

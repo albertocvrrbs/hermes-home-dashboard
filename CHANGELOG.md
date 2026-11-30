@@ -20,6 +20,30 @@ clone, they never build).
 
 ---
 
+## 1.10.4 — hardening from the plugin catalog review
+
+**Gateway and dashboard restart needed** (Python agent tools and backend changed; no bundle change).
+
+- **Attach and component folders are confined.** `board_component attach path:` and
+  `create/update dir:` now go through the same rules as the board importer (under your home, no
+  hidden files or folders, no secret-looking names, symlinks resolved) plus Hermes' own read block
+  list (`agent.file_safety.raise_if_read_blocked`, when the host has it). The size is checked before
+  the file is read. So `~/.hermes/.env`, `auth.json` or an SSH key can never be copied onto a board.
+- **HTTP live actions keep their headers at home.** Redirects are followed only to the same scheme,
+  host and port; a redirect to another host fails the action with its 3xx status instead of
+  re-sending `Authorization` there.
+- **Spend stays in its profile.** `?profile=<name>` reads another profile's `state.db` only when the
+  new `spend_other_profiles` setting is on (off by default); otherwise 403.
+- **Plugin settings.** `plugin.yaml` declares a `config_schema` (`spend_other_profiles`,
+  `projects_dir`), so they show in Desktop → Settings → Plugins and `hermes plugins config
+  home-dashboard`. `projects_dir` replaces `HOME_DASHBOARD_PROJECTS_DIR`, which still works as a
+  deprecated fallback.
+- **ffmpeg/ffprobe get explicit inputs.** Video posters and probes pass `-protocol_whitelist file`
+  and the demuxer of the sniffed container (mp4/mov, webm); anything else is not handed to ffmpeg.
+  SVG rasterising uses `-f svg_pipe` the same way.
+
+---
+
 ## 1.10.3 — play all videos
 
 **Gateway restart needed** (Python board engine and agent rules changed).

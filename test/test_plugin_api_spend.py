@@ -248,11 +248,12 @@ class SpendRouteTest(SpendFixture):
             return Path(self.tmp.name) / "state.db"
 
         fake = {"hermes_cli.web_server_sessions": types.SimpleNamespace(_session_db_path_for_profile=resolve)}
-        with patch.dict(sys.modules, fake):
+        with patch.dict(sys.modules, fake), patch.object(plugin_api, "plugin_setting", return_value=True):
             self.assertEqual(plugin_api.spend_db_path("work"), self.db)
 
     def test_profile_on_a_host_without_profile_stores_is_404(self):
-        with patch.dict(sys.modules, {"hermes_cli.web_server_sessions": types.SimpleNamespace()}):
+        with patch.dict(sys.modules, {"hermes_cli.web_server_sessions": types.SimpleNamespace()}), \
+             patch.object(plugin_api, "plugin_setting", return_value=True):
             with self.assertRaises(plugin_api.HTTPException) as caught:
                 plugin_api.spend_db_path("work")
         self.assertEqual(caught.exception.status_code, 404)

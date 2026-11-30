@@ -224,8 +224,11 @@ session's cost lands on the day it started.
 Data comes from a read-only `/spend` route that opens `state.db` with
 `mode=ro`, reads at most ~31 days and caps the rows. It uses the per-call usage
 table, so a session that switched provider mid-way is split correctly (the
-session row alone would bill all of it to the last provider). `?profile=<name>`
-reads another profile's store.
+session row alone would bill all of it to the last provider). By default it
+reads only the profile serving the dashboard. `?profile=<name>` reads another
+profile's store only after you turn on the **Spend across profiles** setting
+(`plugins.entries.home-dashboard.settings.spend_other_profiles: true`, or
+Desktop → Settings → Plugins → Home); otherwise it answers 403.
 
 ### Sessions: sort and filter by tokens
 
@@ -236,9 +239,11 @@ each row while either is active.
 
 ### Projects: status board
 
-The Projects widget lists every `~/projects/<name>/status.json` (set
-`HOME_DASHBOARD_PROJECTS_DIR` to read another folder). No folder means an empty
-board. Shape:
+The Projects widget lists every `~/projects/<name>/status.json`. To read
+another folder, set the **Projects folder** setting
+(`plugins.entries.home-dashboard.settings.projects_dir`, or Desktop → Settings →
+Plugins → Home; `HOME_DASHBOARD_PROJECTS_DIR` still works as a deprecated
+fallback). No folder means an empty board. Shape:
 
 ```json
 {
@@ -486,7 +491,7 @@ follow latest / update), reload, the theme switch and the source.
 ```
 # Hermes pushes live data into a component card:        board_apply  [{"op":"comp","id":"4k","push":{"series":[61.2]}}]
 # or a script does:  curl -X POST .../boards/<board>/comp/<card>/data -d '{"push":{"series":[61.2]}}'
-# and attaches a big trace once:                         board_component attach id:"4k" name:"trace.json" path:"/tmp/trace.json"
+# and attaches a big trace once:                         board_component attach id:"4k" name:"trace.json" path:"~/runs/trace.json"
 ```
 
 **Media sync.** Give a video card and some components the same `sync` group (Hermes:
@@ -598,7 +603,8 @@ disabled): [`examples/README.md`](examples/README.md).
   field is rejected, and the agent sees ids and descriptions, never commands.
 - **No shell.** Commands are argv lists with an absolute program path, run with
   `shell=False`, a minimal environment, stdin closed and a timeout (default 30 s, max 600).
-  HTTP actions go only to the URL in the registry.
+  HTTP actions go only to the URL in the registry, and follow a redirect only to that same
+  scheme, host and port: the owner's headers (e.g. `Authorization`) never reach another host.
 - **Checked arguments.** Each action declares its argument schema (`string` with a regex,
   `int`/`number` with bounds, `bool`, `enum`). Values come from the card, are validated on
   every press, and fill placeholders as whole text. The default string pattern refuses

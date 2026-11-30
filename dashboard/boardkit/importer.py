@@ -267,7 +267,8 @@ class Importer:
             src, dst = Path(tmp) / "in.svg", Path(tmp) / "out.png"
             src.write_bytes(raw)
             try:
-                subprocess.run([self.ffmpeg, "-v", "error", "-y", "-i", str(src), "-frames:v", "1",
+                subprocess.run([self.ffmpeg, "-v", "error", "-y", "-protocol_whitelist", "file", "-f", "svg_pipe",
+                                "-i", str(src), "-frames:v", "1",
                                 "-vf", f"scale='min({THUMB_SIDE * 2},iw*2)':-2", str(dst)],
                                stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
                 png = dst.read_bytes()

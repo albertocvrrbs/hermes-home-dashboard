@@ -211,8 +211,9 @@ async def get_desktop_sessions(
 # ── Project status board (Projects widget) ──────────────────────────────────
 #
 # Reads ``<projects dir>/<name>/status.json`` — read-only, local files only.
-# The directory is ``$HOME_DASHBOARD_PROJECTS_DIR`` or ``~/projects``; when it
-# does not exist the widget simply shows an empty board. Every bound below is
+# The directory is the ``projects_dir`` plugin setting (``$HOME_DASHBOARD_PROJECTS_DIR``
+# is still honoured as a deprecated fallback) or ``~/projects``; when it does not
+# exist the widget simply shows an empty board. Every bound below is
 # there so a huge or hostile directory can't stall or bloat the response.
 PROJECTS_DIR_ENV = "HOME_DASHBOARD_PROJECTS_DIR"
 _MAX_PROJECT_ENTRIES = 500  # directory entries examined
@@ -223,7 +224,10 @@ _MAX_ALERTS = 10
 
 
 def projects_dir() -> Path:
-    raw = (os.environ.get(PROJECTS_DIR_ENV) or "").strip()
+    raw = plugin_setting("projects_dir", "")
+    raw = raw.strip() if isinstance(raw, str) else ""
+    if not raw:
+        raw = (os.environ.get(PROJECTS_DIR_ENV) or "").strip()
     return Path(raw).expanduser() if raw else Path.home() / "projects"
 
 
@@ -359,10 +363,35 @@ _SPEND_TOP = 5
 _MAX_UTC_OFFSET_MIN = 14 * 60
 
 
+PLUGIN_ID = "home-dashboard"
+SPEND_OTHER_PROFILES = "spend_other_profiles"
+
+
+def plugin_setting(key: str, default: Any = None) -> Any:
+    """``plugins.entries.home-dashboard.settings.<key>`` from the serving profile's config.yaml (the
+    keys declared in plugin.yaml's ``config_schema``), or ``default`` when unset or unreadable."""
+    try:
+        load = getattr(importlib.import_module("hermes_cli.config"), "load_config_readonly")
+        cfg = load() or {}
+    except Exception:
+        return default
+    entry = ((cfg.get("plugins") or {}).get("entries") or {}).get(PLUGIN_ID) if isinstance(cfg, dict) else None
+    settings = entry.get("settings") if isinstance(entry, dict) else None
+    if not isinstance(settings, dict) or key not in settings:
+        return default
+    return settings[key]
+
+
 def spend_db_path(profile: Optional[str] = None) -> Path:
-    """``state.db`` of ``profile`` (None = the serving profile)."""
+    """``state.db`` of ``profile`` (None = the serving profile).
+
+    Profiles are kept apart on purpose: another profile's store is read only when the owner turns
+    on the ``spend_other_profiles`` plugin setting (off by default)."""
     if not profile:
         return get_hermes_home() / "state.db"
+    if plugin_setting(SPEND_OTHER_PROFILES, False) is not True:
+        raise HTTPException(status_code=403, detail="reading other profiles is off; enable the "
+                                                    "home-dashboard setting spend_other_profiles")
     try:
         resolve = getattr(importlib.import_module("hermes_cli.web_server_sessions"), "_session_db_path_for_profile")
     except (ImportError, AttributeError):

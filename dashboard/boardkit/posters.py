@@ -29,6 +29,24 @@ from . import assets as assets_mod
 from . import ids
 from .fetch import FetchError, Fetcher
 
+# ffmpeg demuxer for each sniffed container. The input format is always given explicitly and only the
+# file protocol is allowed, so a crafted file (an HLS playlist, a concat list, ...) can never make
+# ffmpeg open other local files or reach the network.
+_DEMUXER = {"mp4": "mov", "mov": "mov", "webm": "matroska"}
+
+
+def input_args(path: str) -> Optional[list]:
+    """``-protocol_whitelist file -f <demuxer> -i <path>`` for a sniffed mp4/mov/webm, else None."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        return None
+    fmt = _DEMUXER.get(assets_mod.sniff_video(head) or "")
+    if not fmt:
+        return None
+    return ["-protocol_whitelist", "file", "-f", fmt, "-i", path]
+
 RETRY_FAILED_S = 3600
 FFMPEG_TIMEOUT_S = 40
 MAX_POSTER = 2 * 1024 * 1024
@@ -165,11 +183,12 @@ class Posters:
                     pass
 
     def probe(self, path: str) -> Dict[str, Any]:
-        if not self.ffprobe:
+        src = input_args(path)
+        if not self.ffprobe or not src:
             return {}
         try:
             p = subprocess.run([self.ffprobe, "-v", "error", "-select_streams", "v:0",
-                                "-show_entries", "stream=width,height:stream_tags=rotate:stream_side_data=rotation:format=duration", "-of", "json", path],
+                                "-show_entries", "stream=width,height:stream_tags=rotate:stream_side_data=rotation:format=duration", "-of", "json", *src],
                                stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
             info = json.loads(p.stdout or b"{}")
         except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -187,11 +206,14 @@ class Posters:
         return out
 
     def frame(self, path: str) -> Dict[str, Any]:
+        src = input_args(path)
+        if not src:
+            return {"st": "fail", "reason": "format"}
         meta = self.probe(path)
         jpg = b""
         for t in dict.fromkeys((pick_time(meta.get("dur")), 0.0)):
             try:
-                p = subprocess.run([self.ffmpeg, "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1",
+                p = subprocess.run([self.ffmpeg, "-v", "error", "-ss", f"{t:.3f}", *src, "-frames:v", "1",
                                     "-vf", "scale='min(960,iw)':-2", "-q:v", "4", "-f", "image2pipe",
                                     "-vcodec", "mjpeg", "pipe:1"],
                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=FFMPEG_TIMEOUT_S)
