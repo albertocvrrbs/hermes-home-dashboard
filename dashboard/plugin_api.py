@@ -194,13 +194,17 @@ async def get_desktop_cron(profile: str = "all") -> list[Dict[str, Any]]:
 
 @router.get("/sessions")
 async def get_desktop_sessions(
+    request: Request,
     limit: int = 20,
     offset: int = 0,
     profile: str | None = None,
 ) -> Dict[str, Any]:
     get_sessions = _host_service("hermes_cli.web_routers.sessions", "get_sessions")
+    # Hermes' get_sessions takes the FastAPI request as its first argument; the
+    # plugin route must pass it through or every call fails with a TypeError (500).
     return await _call(
         get_sessions,
+        request=request,
         limit=max(1, min(100, limit)),
         offset=max(0, offset),
         order="recent",
