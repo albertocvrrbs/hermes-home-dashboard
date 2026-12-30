@@ -199,8 +199,12 @@ async def get_desktop_sessions(
     profile: str | None = None,
 ) -> Dict[str, Any]:
     get_sessions = _host_service("hermes_cli.web_routers.sessions", "get_sessions")
+    # Newer hosts take the HTTP request as a required argument, only for ETag/304
+    # revalidation. None means "no conditional request": always the full list.
+    extra = {"request": None} if "request" in inspect.signature(get_sessions).parameters else {}
     return await _call(
         get_sessions,
+        **extra,
         limit=max(1, min(100, limit)),
         offset=max(0, offset),
         order="recent",

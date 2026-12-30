@@ -102,6 +102,23 @@ class DesktopDataApiTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, legacy):
             await self._assert_routes()
 
+    async def test_sessions_supplies_the_request_only_to_hosts_that_take_it(self):
+        # Newer Hermes: ``request`` is required and has no default.
+        def newer(request, limit=20, offset=0, order="created", profile=None):
+            return {"request": request, "limit": limit, "order": order}
+
+        # Older Hermes: an unknown ``request`` keyword would be a TypeError.
+        def older(limit=20, offset=0, order="created", profile=None):
+            return {"limit": limit, "order": order}
+
+        for service, expected in (
+            (newer, {"request": None, "limit": 9, "order": "recent"}),
+            (older, {"limit": 9, "order": "recent"}),
+        ):
+            fake = {"hermes_cli.web_routers.sessions": types.SimpleNamespace(get_sessions=service)}
+            with self.subTest(service.__name__), patch.dict(sys.modules, fake):
+                self.assertEqual(await plugin_api.get_desktop_sessions(limit=9), expected)
+
     async def test_missing_dependency_is_not_mistaken_for_an_old_host(self):
         failure = ModuleNotFoundError("missing host dependency", name="host_dependency")
         with patch.object(plugin_api.importlib, "import_module", side_effect=failure) as load:
